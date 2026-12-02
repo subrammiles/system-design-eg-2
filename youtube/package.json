@@ -1,0 +1,30 @@
+{
+  "name": "youtube",
+  "version": "1.0.0",
+  "description": "YouTube-style video platform: pre-signed direct-to-storage uploads, storage events -> Kafka -> parallel FFmpeg transcoding, content dedup (SHA-256 + perceptual fingerprint), storyboard sprites, tiered CDN (hot videos pushed to every edge, long tail from origin), RTMP live streaming with real-time transcoding and sliding-window HLS, distributed view/like counters, hot-key metadata replication, comments, subscriptions feed (hybrid fan-out), search and recommendations",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "live": "node src/live/ingest.js",
+    "storage-events": "node src/workers/storage-events.js",
+    "orchestrator": "node src/workers/orchestrator.js",
+    "encoder": "node src/workers/encoder.js",
+    "counters": "node src/workers/counters.js",
+    "indexer": "node src/workers/indexer.js",
+    "fanout": "node src/workers/fanout.js",
+    "jobs": "node src/workers/jobs.js",
+    "sim": "node sim/viewers.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0"
+  }
+}

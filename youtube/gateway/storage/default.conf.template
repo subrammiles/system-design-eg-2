@@ -1,0 +1,19 @@
+# Storage gateway = the pre-signed upload endpoint. Clients PUT the file HERE, straight into object
+# storage; no application server handles the bytes. The URL is signed by the API for one object key
+# and expires (secure_link): anything else is refused before a byte is stored.
+resolver 127.0.0.11 valid=10s ipv6=off;
+upstream s3_up { zone s3_up 64k; server s3:9090 resolve; }
+server {
+  listen 80;
+  client_max_body_size 2g;
+  location /uploads/ {
+    limit_except PUT { deny all; }
+    secure_link $arg_md5,$arg_expires;
+    secure_link_md5 "$secure_link_expires$uri ${UPLOAD_SECRET}";
+    if ($secure_link = "") { return 403; }
+    if ($secure_link = "0") { return 410; }
+    proxy_request_buffering off;       # stream to storage
+    proxy_http_version 1.1;
+    proxy_pass http://s3_up$uri;       # /uploads/<video>/<file> = bucket "uploads"
+  }
+}
