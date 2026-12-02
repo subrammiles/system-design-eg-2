@@ -1,0 +1,24 @@
+{
+  "name": "zoom",
+  "version": "1.0.0",
+  "description": "Zoom-style video conferencing: WebSocket signaling, SFU media servers forwarding real VP8/Opus RTP over UDP (no decoding), STUN + ICE connectivity checks, TURN-over-TCP fallback, simulcast with keyframe-aligned layer switching driven by RTCP feedback, NACK retransmission from the SFU cache, jitter buffers, active speaker + last-N, screen share, geo-routed SFUs with cascading, end-to-end encryption, server-side recording, SFU failover",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "signaling": "node src/signaling/server.js",
+    "sfu": "node src/sfu/server.js",
+    "stun": "node src/stun/server.js",
+    "turn": "node src/turn/server.js",
+    "recorder": "node src/recorder/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}

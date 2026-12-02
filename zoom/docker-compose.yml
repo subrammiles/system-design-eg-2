@@ -1,0 +1,63 @@
+x-app: &app
+  build: .
+  environment: &env
+    AUTH_SECRET: dev-only-auth-secret
+    SERVICE_TOKEN: dev-only-service-token
+    DATABASE_URL: postgres://zm:zm@postgres:5432/zoom
+    REDIS_URL: redis://redis:6379
+    SIGNALING_URL: http://signaling:8290
+    RECORDINGS_DIR: /recordings
+    # clients are told the public addresses; SFUs / TURN / the recorder use the internal ones
+    SFUS: '[{"id":"sfu-asia","region":"asia","internal":{"host":"sfu-asia","port":10000},"public":{"host":"127.0.0.1","port":10000},"http":"http://127.0.0.1:8291"},{"id":"sfu-us","region":"us","internal":{"host":"sfu-us","port":10001},"public":{"host":"127.0.0.1","port":10001},"http":"http://127.0.0.1:8292"}]'
+    STUN_HOST: 127.0.0.1
+    TURN_HOST: 127.0.0.1
+  depends_on:
+    init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: zm, POSTGRES_PASSWORD: zm, POSTGRES_DB: zoom }
+    ports: ["${PG_HOST_PORT:-5443}:5432"]
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: [postgres]
+    restart: "no"
+
+  signaling:
+    <<: *app
+    command: ["node", "src/signaling/server.js"]
+    ports: ["8290:8290"]
+    volumes: ["recordings:/recordings"]
+  sfu-asia:
+    <<: *app
+    command: ["node", "src/sfu/server.js"]
+    environment: { <<: *env, SFU_ID: sfu-asia, HTTP_PORT: "8291" }
+    ports: ["10000:10000/udp", "8291:8291"]
+  sfu-us:
+    <<: *app
+    command: ["node", "src/sfu/server.js"]
+    environment: { <<: *env, SFU_ID: sfu-us, HTTP_PORT: "8292" }
+    ports: ["10001:10001/udp", "8292:8292"]
+  stun:
+    <<: *app
+    command: ["node", "src/stun/server.js"]
+    ports: ["3478:3478/udp"]
+  turn:
+    <<: *app
+    command: ["node", "src/turn/server.js"]
+    ports: ["3479:3479"]
+  recorder:
+    <<: *app
+    command: ["node", "src/recorder/server.js"]
+    environment: { <<: *env, STUN_HOST: stun, TURN_HOST: turn }
+    volumes: ["recordings:/recordings"]
+
+volumes:
+  recordings:
