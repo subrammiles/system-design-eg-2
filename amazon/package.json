@@ -1,0 +1,25 @@
+{
+  "name": "amazon",
+  "version": "1.0.0",
+  "description": "Amazon/Flipkart-style e-commerce: catalog with cached product pages, Elasticsearch search (filters, facets, popularity ranking, typo tolerance), Redis carts with guest-cart merge, per-warehouse inventory with atomic reservations (no overselling), queue-based checkout, order saga (reserve -> pay -> confirm, with compensations for declines, timeouts and late payments), simulated payment gateway with signed at-least-once webhooks, shipments and tracking, notifications, verified-purchase reviews, frequently-bought-together, rate limiting",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "orders": "node src/workers/orders.js",
+    "fulfilment": "node src/workers/fulfilment.js",
+    "indexer": "node src/workers/indexer.js",
+    "notifier": "node src/workers/notifier.js",
+    "paygw": "node src/paygw/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0"
+  }
+}

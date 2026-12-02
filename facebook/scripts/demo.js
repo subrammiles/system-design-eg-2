@@ -194,12 +194,15 @@ async function main() {
     const tReq = Date.now();
     await fr(stranger, star, 'request');
     const got = await waitFor('all delivered', async () => {
-      const rows = (await db.query('SELECT kind, priority, created_at FROM notifications WHERE user_id = $1 AND id > $2 ORDER BY id', [star.user_id, mark])).rows;
+      const rows = (await db.query('SELECT kind, priority, queued_at, created_at FROM notifications WHERE user_id = $1 AND id > $2 ORDER BY id', [star.user_id, mark])).rows;
       return rows.length >= 121 && rows;
     }, 30_000, 300);
     const posReq = got.findIndex((r) => r.kind === 'FRIEND_REQUEST');
-    check(posReq >= 0 && posReq < 30 && got.filter((r) => r.kind === 'LIKE').every((r) => r.priority === 'MEDIUM'),
-      `120 friends like star's photo (MEDIUM, 10 ms push each), THEN a stranger sends a friend request (HIGH): delivered #${posReq + 1} of 121, ${got[posReq].created_at - tReq} ms after sending - it jumped the backlog`);
+    const req = got[posReq];
+    // likes that were ALREADY WAITING in the queue when the request arrived, yet were delivered after it
+    const overtook = got.slice(posReq + 1).filter((r) => r.queued_at < req.queued_at).length;
+    check(posReq >= 0 && overtook >= 40 && got.filter((r) => r.kind === 'LIKE').every((r) => r.priority === 'MEDIUM'),
+      `120 friends like star's photo (MEDIUM, 10 ms push each), THEN a stranger sends a friend request (HIGH): it overtook ${overtook} likes already waiting in the queue and was delivered ${req.created_at - tReq} ms after sending`);
 
     const gina = await user('gina');
     const old = await post(gina, { text: 'graduation', type: 'PHOTO', audience: 'PUBLIC' });

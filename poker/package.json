@@ -1,0 +1,22 @@
+{
+  "name": "poker",
+  "version": "1.0.0",
+  "description": "Online multiplayer Texas Hold'em: deterministic event-sourced engine (side pots, short all-ins, hand evaluator), one actor (mailbox) per table, provably fair shuffle (CSPRNG server seed + client seeds, commit-reveal), game-server cluster with leases + consistent-hash routing through a WebSocket gateway, crash recovery from snapshot + event log, turn timers, reconnect grace, spectators via pub/sub, double-entry chip ledger with buy-in escrow saga, rating-based matchmaking, Redis leaderboard, chat moderation, collusion detection",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "gateway": "node src/gateway/server.js",
+    "game": "node src/game/server.js",
+    "archiver": "node src/workers/archiver.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}
