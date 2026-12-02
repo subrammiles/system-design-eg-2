@@ -92,6 +92,12 @@ export class MeetingClient {
     if (m.type === 'migrate') {
       this.sfu = this.addr(m.sfu);
       this.migratedAt = Date.now();
+      // a new SFU = new sequence-number spaces for every forwarded stream: restart reception (keep counters)
+      for (const st of this.streams.values()) {
+        st.jb = new JitterBuffer({ minDelayMs: st.kind === 'audio' ? 20 : 10, maxWaitMs: st.kind === 'audio' ? 60 : 250 });
+        st.lastSeq = undefined; st.cur = []; st.decodable = false; st.nacked.clear(); st.gapSince?.clear(); st.highest = null; st.windowFirst = null;
+        st.needPli = st.kind !== 'audio';
+      }
       this.connectMedia().then(() => { this.migrationMs = Date.now() - this.migratedAt; }).catch((e) => { this.migrationError = e.message; });
     }
   }
@@ -129,11 +135,14 @@ export class MeetingClient {
     await new Promise((res, rej) => { tcp.once('connect', res); tcp.once('error', rej); });
     tcp.write(`${JSON.stringify({ token: this.token, sfu: this.sfu.id })}\n`);
     let buf = Buffer.alloc(0); let ready = false;
+    let allocated;
+    const allocation = new Promise((r) => { allocated = r; });
     tcp.on('data', (d) => {
       buf = Buffer.concat([buf, d]);
-      if (!ready) { const nl = buf.indexOf(10); if (nl < 0) return; ready = true; buf = buf.subarray(nl + 1); }
+      if (!ready) { const nl = buf.indexOf(10); if (nl < 0) return; ready = true; buf = buf.subarray(nl + 1); allocated(); }
       while (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) { this.ingress(buf.subarray(2, 2 + buf.readUInt16BE(0))); buf = buf.subarray(2 + buf.readUInt16BE(0)); }
     });
+    await Promise.race([allocation, sleep(3000)]); // use the relay only once it has allocated
     this.tcp = tcp;
     this.rawSend = (b) => { if (!tcp.destroyed) { const h = Buffer.alloc(2); h.writeUInt16BE(b.length); tcp.write(Buffer.concat([h, b])); } };
     if (!(await this.iceCheck(check))) throw new Error('ICE failed over TURN too');
@@ -214,6 +223,7 @@ export class MeetingClient {
       if (o.kind !== 'audio') this.sendPli(r.ssrc, st);
     }
     st.packets++;
+    if (st.needPli) { st.needPli = false; this.sendPli(r.ssrc, st); }
     const retransmitted = st.nacked.has(r.seq);
     if (retransmitted) { st.recovered++; st.nacked.delete(r.seq); }
     if (r.ext.captureMs && !retransmitted) st.latency.push(Date.now() - r.ext.captureMs); // a retransmission carries the old capture time
@@ -235,7 +245,8 @@ export class MeetingClient {
       const gap = st.lastSeq !== undefined && r.seq !== ((st.lastSeq + 1) & 0xffff); // a packet was given up
       st.lastSeq = r.seq;
       let payload = r.payload;
-      if (this.e2ee && this.roomKey) {
+      if (this.e2ee) {
+        if (!this.roomKey) { st.decryptErrors++; continue; } // ciphertext only: no key, no picture
         try { payload = decryptPayload(payload, this.roomKey, st.kind === 'audio' ? 'audio' : 'video'); } catch { st.decryptErrors++; continue; }
       }
       if (st.kind === 'audio') { st.frameCount++; continue; }

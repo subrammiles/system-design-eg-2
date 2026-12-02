@@ -98,7 +98,7 @@ test('bandwidth estimate: backs off on loss or queueing delay, probes up when cl
   assert.ok(nextEstimate(300_000, { receivedBps: 200_000, lossFraction: 0 }).estimate > 300_000); // probes beyond what arrived
   assert.equal(nextEstimate(1e6, { receivedBps: 1e6, lossFraction: 0, sinceDecreaseMs: 1000 }).estimate, 1e6);
   assert.equal(nextEstimate(7.9e6, { receivedBps: 1e6, lossFraction: 0 }).estimate, 8e6);
-  assert.equal(nextEstimate(1e6, { receivedBps: 1e6, lossFraction: 0, capacity: 1e6 }).estimate, 1.015e6); // near the found capacity: creep
+  assert.ok(Math.abs(nextEstimate(1e6, { receivedBps: 1e6, lossFraction: 0, capacity: 1e6 }).estimate - 1.015e6) < 1); // near the found capacity: creep
 });
 
 test('jitter buffer reorders, waits for retransmission, then gives up', () => {

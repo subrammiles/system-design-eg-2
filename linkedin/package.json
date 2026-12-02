@@ -1,0 +1,24 @@
+{
+  "name": "linkedin",
+  "version": "1.0.0",
+  "description": "LinkedIn-style professional network: connection state machine (ACID, canonical pairs, concurrent accept/cross-request), 1st/2nd/3rd degree via cached adjacency + cached 2nd-degree sets + bi-directional BFS, People You May Know (BFS depth 2 + triadic closure ranked by mutuals/company/school/industry), pull-based relevance-ranked feed, jobs with Elasticsearch search and recommendations, 1:1/group messaging over WebSocket with at-least-once delivery, prioritized notifications",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "notifier": "node src/workers/notifier.js",
+    "indexer": "node src/workers/indexer.js",
+    "pymk": "node src/workers/pymk.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}

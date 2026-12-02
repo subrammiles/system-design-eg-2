@@ -95,6 +95,15 @@ function cache(map, seq, pkt, max = 600) {
   map.set(seq, pkt);
   if (map.size > max) map.delete(map.keys().next().value);
 }
+/** The best layer <= wanted that the publisher is really sending (a phone may send only 180p). */
+function availableLayer(pub, want) {
+  const p = rooms.get(pub.room)?.participants.get(pub.pid);
+  if (!p) return want;
+  const live = p.ssrcs.video.map((ssrc) => Date.now() - (pubs.get(ssrc)?.lastSeen ?? 0) < 1500);
+  for (let l = want; l >= 0; l--) if (live[l]) return l;
+  const up = live.findIndex(Boolean);
+  return up >= 0 ? up : want;
+}
 function requestKeyframe(pub) {
   const R = rooms.get(pub.room);
   const p = R?.participants.get(pub.pid);
@@ -129,6 +138,7 @@ function onMedia(buf, fromPeer) {
   stats.in_pkts++; stats.in_bytes += buf.length;
   const R = rooms.get(pub.room);
   if (!R) return;
+  pub.lastSeen = Date.now(); // which simulcast layers is this publisher actually sending?
   if (!inCache.has(r.ssrc)) inCache.set(r.ssrc, new Map());
   cache(inCache.get(r.ssrc), r.seq, buf);
   // upstream loss: NACK the publisher (or the peer SFU) for gaps in video
@@ -162,7 +172,8 @@ function onMedia(buf, fromPeer) {
     const allowed = recorder || pub.kind === 'screen' || p.video.has(pub.pid);
     if (!allowed) { if (!o.paused) { o.paused = true; o.rewriter.current = null; } continue; }
     if (o.paused) { o.paused = false; requestKeyframe({ ...pub, layer: o.rewriter.target }); }
-    o.rewriter.target = pub.kind === 'screen' ? 0 : recorder ? L.length - 1 : s.targetLayer;
+    const want = pub.kind === 'screen' ? 0 : recorder ? L.length - 1 : s.targetLayer;
+    o.rewriter.target = pub.kind === 'screen' ? 0 : availableLayer(pub, want);
     const m = o.rewriter.map(pub.layer, r.seq, r.ts, isKey);
     if (!m) {
       // waiting for a key frame of the target layer: ask for one (at most once a second)

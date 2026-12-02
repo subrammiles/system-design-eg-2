@@ -1,0 +1,56 @@
+x-app: &app
+  build: .
+  environment: &env
+    AUTH_SECRET: dev-only-auth-secret
+    DATABASE_URL: postgres://li:li@postgres:5432/linkedin
+    REDIS_URL: redis://redis:6379
+    KAFKA_BROKERS: kafka:9092
+    ES_URL: http://elasticsearch:9200
+    KAFKAJS_NO_PARTITIONER_WARNING: "1"
+    DIGEST_MS: "4000"        # prod: hours (a daily "jobs for you" digest)
+    FEED_CACHE_S: "60"
+  depends_on:
+    init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: li, POSTGRES_PASSWORD: li, POSTGRES_DB: linkedin }
+    ports: ["${PG_HOST_PORT:-5452}:5432"]
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_HOST_PORT:-6402}:6379"]
+    restart: unless-stopped
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    restart: unless-stopped
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    environment: { discovery.type: single-node, xpack.security.enabled: "false", ES_JAVA_OPTS: -Xms512m -Xmx512m }
+    healthcheck: { test: ["CMD-SHELL", "curl -sf localhost:9200/_cluster/health"], interval: 5s, timeout: 5s, retries: 60 }
+    restart: unless-stopped
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: { postgres: { condition: service_started }, kafka: { condition: service_started }, elasticsearch: { condition: service_healthy } }
+    restart: "no"
+
+  api: { <<: *app, command: ["node", "src/api/server.js"], ports: ["${API_HOST_PORT:-8320}:3000"] }
+  notifier: { <<: *app, command: ["node", "src/workers/notifier.js"] }
+  indexer: { <<: *app, command: ["node", "src/workers/indexer.js"] }
+  pymk: { <<: *app, command: ["node", "src/workers/pymk.js"] }

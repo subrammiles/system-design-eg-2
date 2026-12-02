@@ -66,7 +66,7 @@ async function main() {
     check(sb.audio.latencyP95 < 150 && mouthToEar < 300, `audio latency p50 ${sb.audio.latencyP50} ms / p95 ${sb.audio.latencyP95} ms + ${sb.audio.playoutDelayMs} ms jitter buffer = ${mouthToEar} ms mouth-to-ear (< 300 ms)`);
     check(sb.audio.packets > 250 && sb.audio.lost === 0, `Opus: ${sb.audio.packets} packets in 6 s (one per 20 ms), none lost`);
     await writeFile(join(dir, 'bob.ivf'), bob.ivf(alice.pid));
-    const decoded = Number(execSync(`ffprobe -v error -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 ${join(dir, 'bob.ivf')}`).toString().trim());
+    const decoded = Number(execSync(`ffprobe -v quiet -count_frames -select_streams v -show_entries stream=nb_read_frames -of csv=p=0 ${join(dir, 'bob.ivf')}`).toString().trim());
     const exact = bob.streams.get(`${alice.pid}:video`).frames.every((f) => sourceFrames.has(createHash('sha1').update(f).digest('hex')));
     check(decoded === sb.video.frames && decoded > 120 && exact, `Bob's ${decoded} received frames decode with FFmpeg, and each is BIT-IDENTICAL to an encoded source frame: the SFU forwards, it never transcodes`);
 
@@ -82,10 +82,11 @@ async function main() {
     info(`last 5 s - Carol<-Alice: ${(ca.low * 100).toFixed(0)}% 180p, Carol<-Bob: ${(cb.low * 100).toFixed(0)}% 180p, Bob<-Alice: ${(ba.top * 100).toFixed(0)}% 720p`);
     check(ca.low >= 0.8 && cb.low >= 0.8 && ba.top >= 0.8 && ca.n > 100,
       `Carol behind a 700 kbit/s link watches both videos at 180p (estimate ${Math.round(carol.estimate / 1000)} kbit/s, ${ca.n} frames in 5 s); Bob on a good link gets Alice at 720p`);
+    const freezesBefore = carol.streams.get(`${alice.pid}:video`).freezes;
     carol.setNet({ downKbps: 0 });
     const up = await waitFor('Carol upgraded', async () => { const s = carol.stats().peers.Alice.video; return s.lastLayer >= 1 && s; }, 25_000, 500);
     const cv = carol.streams.get(`${alice.pid}:video`);
-    check(up.lastLayer >= 1 && cv.freezes === 0, `link improves -> estimate probes up -> SFU switches her to ${['180p', '360p', '720p'][up.lastLayer]} at a key frame (${up.layerSwitches} switch(es), 0 undecodable frames)`);
+    check(up.lastLayer >= 1 && cv.freezes === freezesBefore, `link improves -> estimate probes up -> SFU switches her to ${['180p', '360p', '720p'][up.lastLayer]} at a key frame (${up.layerSwitches} switch(es), 0 undecodable frames)`);
 
     // ================================================================ loss & jitter
     step('Packet loss and jitter: NACK + retransmission for video, concealment for audio, jitter buffer');
@@ -169,16 +170,17 @@ async function main() {
     const in1 = await client({ name: 'Priya', region: 'asia', layers: [0, 1] }).join(m3.meeting_id, 'zoom123', { hostToken: m3.host_token });
     const us = [];
     for (const nm of ['Sam', 'Tom', 'Uma']) us.push(await client({ name: nm, region: 'us', layers: [0, 1] }).join(m3.meeting_id, 'zoom123'));
+    const sent0 = in1.sent.packets;
     const c0 = (await sfuStats('sfu-asia')).stats.cascade_out;
     const i0 = (await sfuStats('sfu-us')).stats.cascade_in;
     await sleep(5000);
-    const c1 = (await sfuStats('sfu-asia')).stats.cascade_out;
-    const sentByPriya = in1.sent.packets;
+    const crossed = (await sfuStats('sfu-asia')).stats.cascade_out - c0;
+    const arrived = (await sfuStats('sfu-us')).stats.cascade_in - i0;
+    const published = in1.sent.packets - sent0;
     check(us.every((c) => c.sfu.id === 'sfu-us') && in1.sfu.id === 'sfu-asia', 'Priya (asia) -> sfu-asia; Sam, Tom, Uma (us) -> sfu-us');
     check(us.every((c) => c.stats().peers.Priya?.video.frames > 60) && in1.stats().peers.Sam?.video.frames > 60, 'media flows both ways across the regions');
-    info(`sfu-asia -> sfu-us cascade: ${c1 - c0} packets in 5 s for 3 US viewers (Priya sent ~${sentByPriya} total)`);
-    const usIn = (await sfuStats('sfu-us')).stats.cascade_in - i0;
-    check(usIn > 0, `each of Priya's packets crosses the ocean once (sfu-us received ${usIn} cascaded packets) and fans out locally to 3 viewers`);
+    check(crossed > 0 && Math.abs(arrived - crossed) <= crossed * 0.05 && crossed <= published * 1.05,
+      `cascade: Priya published ${published} packets in 5 s; ${crossed} crossed to sfu-us - once, not once per US viewer (x3) - and fan out there`);
 
     // ================================================================ E2EE
     step('End-to-end encryption: keys sealed per participant; the servers relay only ciphertext');

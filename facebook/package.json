@@ -1,0 +1,22 @@
+{
+  "name": "facebook",
+  "version": "1.0.0",
+  "description": "Facebook-style social network: TAO-style objects + associations with a read-through / write-through cache, undirected friendships (request state machine, inverse edges in one transaction, blocking), mutual friends with a Bloom-filter prefilter, People You May Know (BFS depth 2 + triadic closure weighted by interaction, contacts, city), two-stage EdgeRank news feed with privacy audiences and feed fallback, shares as pointers, sharded like counters, observer-pattern notifications through a priority queue",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "notifier": "node src/workers/notifier.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}

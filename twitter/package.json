@@ -1,0 +1,25 @@
+{
+  "name": "twitter",
+  "version": "1.0.0",
+  "description": "X (Twitter)-style microblogging: Snowflake IDs, tweets in Cassandra, follow graph, hybrid fan-out (push for normal users, pull for celebrities, dynamic switching) via Kafka workers into Redis timelines, Following + For You (two-stage ranking) feeds with cursor pagination and feed-gap rebuild, retweets as pointers, replies, sharded like counters, prioritized notifications (immediate vs batched), Elasticsearch search and trending hashtags",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "fanout": "node src/workers/fanout.js",
+    "notifier": "node src/workers/notifier.js",
+    "indexer": "node src/workers/indexer.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "cassandra-driver": "^4.7.2",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0",
+    "ws": "^8.18.0"
+  }
+}

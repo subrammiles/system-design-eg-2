@@ -1,0 +1,66 @@
+x-app: &app
+  build: .
+  environment: &env
+    AUTH_SECRET: dev-only-auth-secret
+    DATABASE_URL: postgres://tw:tw@postgres:5432/twitter
+    REDIS_URL: redis://redis:6379
+    KAFKA_BROKERS: kafka:9092
+    ES_URL: http://elasticsearch:9200
+    CASSANDRA_CONTACT_POINTS: cassandra
+    KAFKAJS_NO_PARTITIONER_WARNING: "1"
+    CELEBRITY_FOLLOWERS: "50"      # prod: ~10K-1M; small so the demo shows both fan-out strategies
+    DIGEST_MS: "5000"              # prod: minutes
+  depends_on:
+    init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: tw, POSTGRES_PASSWORD: tw, POSTGRES_DB: twitter }
+    command: ["postgres", "-c", "max_connections=300"]
+    ports: ["${PG_HOST_PORT:-5450}:5432"]
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_HOST_PORT:-6400}:6379"]
+    restart: unless-stopped
+  kafka:
+    image: apache/kafka:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+    restart: unless-stopped
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    environment: { discovery.type: single-node, xpack.security.enabled: "false", ES_JAVA_OPTS: -Xms512m -Xmx512m }
+    healthcheck: { test: ["CMD-SHELL", "curl -sf localhost:9200/_cluster/health"], interval: 5s, timeout: 5s, retries: 60 }
+    restart: unless-stopped
+  cassandra:
+    image: cassandra:4.1
+    environment: { MAX_HEAP_SIZE: 1G, HEAP_NEWSIZE: 200M, CASSANDRA_DC: datacenter1, CASSANDRA_ENDPOINT_SNITCH: GossipingPropertyFileSnitch }
+    healthcheck: { test: ["CMD-SHELL", "cqlsh -e 'describe keyspaces' >/dev/null 2>&1"], interval: 5s, timeout: 10s, retries: 60 }
+    restart: unless-stopped
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: { postgres: { condition: service_started }, kafka: { condition: service_started }, elasticsearch: { condition: service_healthy }, cassandra: { condition: service_healthy } }
+    restart: "no"
+
+  api: { <<: *app, command: ["node", "src/api/server.js"], environment: { <<: *env, MACHINE_ID: "1" }, ports: ["${API_HOST_PORT:-8300}:3000"] }
+  fanout:
+    <<: *app
+    command: ["node", "src/workers/fanout.js"]
+    deploy: { replicas: 2 }
+  notifier: { <<: *app, command: ["node", "src/workers/notifier.js"] }
+  indexer: { <<: *app, command: ["node", "src/workers/indexer.js"] }

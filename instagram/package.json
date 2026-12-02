@@ -1,0 +1,24 @@
+{
+  "name": "instagram",
+  "version": "1.0.0",
+  "description": "Instagram-style photo/video sharing: media pipeline (object storage -> FFmpeg variants + BlurHash -> CDN), directed interest graph with mutuals, hybrid fan-out feed with ML-style ranking and viewport-based loading hints, 24h stories ordered by closeness, Explore + suggested accounts from offline matrix factorization, sharded like counters, comments",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "media": "node src/workers/media.js",
+    "fanout": "node src/workers/fanout.js",
+    "recs": "node src/workers/recs.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0"
+  }
+}
