@@ -1,0 +1,32 @@
+{
+  "name": "netflix",
+  "version": "1.0.0",
+  "description": "Netflix-style streaming: resumable upload -> chunked parallel FFmpeg transcoding (DAG, inspection, merge) -> AES-128 encrypted HLS in object storage -> origin shield + CDN edges (signed URLs, Open Connect prefill) -> dynamic per-user manifests, license server, ABR player; catalog, search, recommendations with circuit breaker, Cassandra resume state, QoE-driven CDN steering",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "playback": "node src/playback/server.js",
+    "upload": "node src/upload/server.js",
+    "recommendations": "node src/recommendations/server.js",
+    "orchestrator": "node src/workers/orchestrator.js",
+    "encoder": "node src/workers/encoder.js",
+    "indexer": "node src/workers/indexer.js",
+    "qoe": "node src/workers/qoe.js",
+    "history": "node src/workers/history.js",
+    "jobs": "node src/workers/jobs.js",
+    "sim": "node sim/viewers.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "diagram": "node scripts/diagram.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "cassandra-driver": "^4.7.2",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.13.0"
+  }
+}

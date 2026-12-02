@@ -1,0 +1,25 @@
+# CDN edge (an "Open Connect Appliance" inside an ISP). Serves encrypted segments from its cache;
+# misses fill from the origin shield. Every request must carry a valid signature for THIS path
+# (secure_link: md5(expires + uri + " " + secret)) - URLs can't be guessed, edited or shared forever.
+proxy_cache_path /var/cache/nginx/edge levels=1:2 keys_zone=edge:20m max_size=2g inactive=7d use_temp_path=off;
+resolver 127.0.0.11 valid=10s ipv6=off;
+upstream origin_up { zone origin_up 64k; server origin:80 resolve; }
+server {
+  listen 80;
+  location /media/ {
+    secure_link $arg_md5,$arg_expires;
+    secure_link_md5 "$secure_link_expires$uri ${CDN_SECRET}";
+    if ($secure_link = "") { return 403; }   # bad / missing signature
+    if ($secure_link = "0") { return 410; }  # expired
+    proxy_cache edge;
+    proxy_cache_key $uri;                    # the token is not part of the cache key: one copy per object
+    proxy_cache_valid 200 7d;
+    proxy_cache_lock on;
+    proxy_ignore_headers Cache-Control Expires Set-Cookie;
+    add_header X-Cache-Status $upstream_cache_status always;
+    add_header X-Edge ${EDGE_ID} always;
+    add_header Access-Control-Allow-Origin * always;
+    proxy_pass http://origin_up$uri;
+  }
+  location = /health { return 200 "${EDGE_ID} ok\n"; }
+}
