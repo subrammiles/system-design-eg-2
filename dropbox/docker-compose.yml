@@ -1,0 +1,47 @@
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgres://dbx:dbx@postgres:5432/dropbox
+    REDIS_URL: redis://redis:6379
+    S3_ENDPOINT: http://s3:9090
+    BLOCK_BUCKET: blocks
+  depends_on:
+    init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dbx, POSTGRES_PASSWORD: dbx, POSTGRES_DB: dropbox }
+    ports: ["${PG_HOST_PORT:-5457}:5432"]
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports: ["${REDIS_HOST_PORT:-6408}:6379"]
+    restart: unless-stopped
+
+  # Block storage: S3-compatible stand-in (Amazon S3 in production).
+  s3:
+    image: adobe/s3mock:3.12.0
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]   # schema + bucket
+    depends_on: [postgres, s3]
+    restart: "no"
+
+  # Two stateless API instances (metadata + block server). Devices may talk to either:
+  # a commit on one wakes long-polls waiting on the other (Redis pub/sub).
+  api-1:
+    <<: *app
+    command: ["node", "src/api/server.js"]
+    environment: { <<: *env, INSTANCE: api-1 }
+    ports: ["${API1_HOST_PORT:-8370}:3000"]
+
+  api-2:
+    <<: *app
+    command: ["node", "src/api/server.js"]
+    environment: { <<: *env, INSTANCE: api-2 }
+    ports: ["${API2_HOST_PORT:-8371}:3000"]

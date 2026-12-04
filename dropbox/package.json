@@ -1,0 +1,19 @@
+{
+  "name": "dropbox",
+  "version": "1.0.0",
+  "description": "Dropbox / Google Drive-style file sync: content-defined chunking, SHA-256 content-addressed blocks in object storage with dedupe (per file, across files, across users), missing-block negotiation on commit, metadata journal with cursors, long-poll change notifications across API instances, delta sync between devices, optimistic revisions with conflicted copies, version history and restore, shared folders",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.600.0",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}

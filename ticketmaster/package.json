@@ -1,0 +1,20 @@
+{
+  "name": "ticketmaster",
+  "version": "1.0.0",
+  "description": "Ticketmaster-style ticket booking: seat map, atomic multi-seat holds with expiry (Redis Lua), best-available seats, hold -> pay -> confirm with an idempotent payment gateway, Postgres as the final arbiter (no double booking), per-user limits, virtual waiting room with randomized pre-sale order and signed admission tokens, flash-sale stampede",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "gatekeeper": "node src/gatekeeper/worker.js",
+    "paygw": "node src/paygw/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}
