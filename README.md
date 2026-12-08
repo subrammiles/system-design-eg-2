@@ -1,7 +1,7 @@
 # System Design by Example — Part 2
 
-Fourteen large-scale systems (social networks, video, e-commerce, real-time media,
-a multiplayer game, ticketing, file sync, payments, stock trading and an LLM chat service), each built as a **small, runnable system**: real databases, queues,
+Fifteen large-scale systems (social networks, video, e-commerce, real-time media,
+a multiplayer game, ticketing, file sync, payments, stock trading, an LLM chat service and a stays marketplace), each built as a **small, runnable system**: real databases, queues,
 search engines and media pipelines in Docker, services in Node.js, and an end-to-end demo
 that asserts every behaviour the design promises.
 
@@ -26,6 +26,7 @@ caching, queues, sagas and the outbox pattern on smaller problems. This part reu
 | 12 | [Stripe-style payments](payments) | Card vault + tokenization (PCI scope isolated by DB roles), PaymentIntent state machine, Stripe idempotency keys, double-entry ledger enforced by the database, bank timeouts as *unknown* outcomes + reconciler, signed webhooks with retries, payouts, settlement reconciliation | Postgres | ~20 s |
 | 13 | [Stock trading (Robinhood / Zerodha) + exchange](trading) | Price-time priority matching engine, sequencer + journal with deterministic replay after `kill -9`, buying-power and share holds (no shorting), idempotent orders, market orders as collared IOC, self-trade prevention, conflated live quotes over SSE | Postgres, Redis Streams | ~40 s |
 | 14 | [ChatGPT-style LLM chat](llm-chat) | Token streaming that survives disconnects and API failover, paid/free scheduling with admission control, KV-cache affinity routing + work stealing, stop, worker leases with fencing and resume, conversation tree (edit/regenerate), context window, token quotas | Postgres, Redis | ~40 s |
+| 15 | [Airbnb](airbnb) | Date-range bookings with no double booking (Postgres exclusion constraint), geohash radius search + availability + per-stay prices, holds with expiry, instant book vs request-to-book (authorize / capture / void), price-changed protection, cancellation policies, double-blind reviews | Postgres, Redis | ~15 s |
 
 The order is a suggested **learning path**: the social systems (1–4) share the graph + feed + fan-out
 theme, Amazon and Poker focus on correctness and money, and 7–9 are media systems
@@ -34,6 +35,7 @@ problems: contention on a scarce resource, and moving as few bytes as possible w
 Payments, trading and LLM chat (12–14) are the money-and-correctness trio: money that must never be
 created or lost, a matching engine that must replay to the identical state after a crash, and
 scarce GPUs that must stream every answer exactly once through worker failures.
+Airbnb (15) pairs with Ticketmaster: the same "never sell it twice" problem, but over date ranges, found by a map search.
 
 ## Running a project
 
@@ -54,7 +56,7 @@ docker compose down -v           # stop and delete all data
 
 ## How to study one project
 
-1. Read the README and open `docs/architecture.drawio` alongside it (Ticketmaster, Dropbox, Payments, Trading and LLM chat draw the architecture in the README instead).
+1. Read the README and open `docs/architecture.drawio` alongside it (Ticketmaster, Dropbox, Payments, Trading, LLM chat and Airbnb draw the architecture in the README instead).
 2. Run the unit tests, then read [`src/shared/rules.js`](twitter/src/shared/rules.js) (or the equivalent). It holds the decisions the system makes: ranking, fan-out choice, pricing, state machines.
 3. Start the stack, run the demo, and follow one request from the API server through the workers.
 4. Read **Bugs found while building it**. Each entry is a real failure mode (a race, a duplicate, a lost update) and how the design prevents it. Interviewers like these.
@@ -73,7 +75,9 @@ docker compose down -v           # stop and delete all data
 | **Search (Elasticsearch)** | [amazon/src/workers/indexer.js](amazon/src/workers/indexer.js), [twitter/src/workers/indexer.js](twitter/src/workers/indexer.js), [linkedin/src/workers/indexer.js](linkedin/src/workers/indexer.js) |
 | **Inventory and overselling** | [amazon/src/workers/orders.js](amazon/src/workers/orders.js), seat holds as atomic Redis Lua scripts: [ticketmaster/src/shared/holds.js](ticketmaster/src/shared/holds.js) |
 | **Virtual waiting room, signed admission tokens** | [ticketmaster/src/gatekeeper/worker.js](ticketmaster/src/gatekeeper/worker.js), [ticketmaster/src/shared/token.js](ticketmaster/src/shared/token.js) |
-| **Database as the final arbiter (conditional update + unique constraint)** | [ticketmaster/src/api/server.js](ticketmaster/src/api/server.js) (purchase) |
+| **Database as the final arbiter (conditional update + unique constraint)** | [ticketmaster/src/api/server.js](ticketmaster/src/api/server.js) (purchase), exclusion constraint on date ranges: [airbnb/scripts/schema.sql](airbnb/scripts/schema.sql) |
+| **Geo search (geohash cover + exact distance) with availability** | [airbnb/src/shared/geo.js](airbnb/src/shared/geo.js), [airbnb/src/api/server.js](airbnb/src/api/server.js) (`/v1/search`) |
+| **Authorize / capture / void, holds with expiry** | [airbnb/src/api/server.js](airbnb/src/api/server.js) (booking, accept), [airbnb/src/worker/worker.js](airbnb/src/worker/worker.js) |
 | **Chunking, content-addressed storage, dedupe** | [dropbox/src/shared/chunker.js](dropbox/src/shared/chunker.js) (content-defined vs fixed-size) |
 | **Sync: journal + cursor, long-poll, optimistic revisions, conflicted copies** | [dropbox/src/api/server.js](dropbox/src/api/server.js), [dropbox/src/client/device.js](dropbox/src/client/device.js) |
 | **Saga + payment webhooks** | [amazon/src/workers/orders.js](amazon/src/workers/orders.js), [amazon/src/paygw/server.js](amazon/src/paygw/server.js) |

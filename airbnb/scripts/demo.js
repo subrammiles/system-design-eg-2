@@ -79,7 +79,7 @@ async function main() {
   const S1 = d(60);
   const S2 = d(62);
   const q = `/v1/search?lat=${sLat}&lng=${sLng}&radius_km=3&checkin=${S1}&checkout=${S2}&guests=2&limit=1000`;
-  const s1 = (await http('GET', q, host)).body;
+  const s1 = (await http('GET', q, host, undefined, { 'cache-control': 'no-cache' })).body; // fresh: compared with the database below
   // Oracle: brute force over EVERY listing in the database.
   const { rows: all } = await db.query('SELECT id, lat, lng, max_guests, min_nights FROM listings');
   const { rows: busy } = await db.query(`SELECT DISTINCT listing_id FROM reservations WHERE stay && daterange($1, $2) AND status IN ('held', 'requested', 'confirmed', 'completed', 'blocked')`, [S1, S2]);
@@ -120,8 +120,8 @@ async function main() {
   const cal = (await http('GET', `/v1/listings/${loft}/calendar?from=${D}&to=${d(6)}`, carol)).body;
   assert.deepEqual(cal.nights.map((n) => n.status), ['booked', 'booked', 'booked', 'booked', 'booked', 'available']);
   ok(`calendar ${D}..${d(5)}: ${cal.nights.map((n) => n.status[0]).join('')} (b = booked, a = available)`);
-  const near = (await http('GET', `/v1/search?lat=37.7599&lng=-122.4148&radius_km=0.5&checkin=${d(1)}&checkout=${d(3)}&guests=2&limit=1000`, carol)).body;
-  const later = (await http('GET', `/v1/search?lat=37.7599&lng=-122.4148&radius_km=0.5&checkin=${d(40)}&checkout=${d(42)}&guests=2&limit=1000`, carol)).body;
+  const near = (await http('GET', `/v1/search?lat=37.7599&lng=-122.4148&radius_km=0.5&checkin=${d(1)}&checkout=${d(3)}&guests=2&limit=1000`, carol, undefined, { 'cache-control': 'no-cache' })).body;
+  const later = (await http('GET', `/v1/search?lat=37.7599&lng=-122.4148&radius_km=0.5&checkin=${d(40)}&checkout=${d(42)}&guests=2&limit=1000`, carol, undefined, { 'cache-control': 'no-cache' })).body;
   assert.ok(!near.results.some((r) => r.id === loft));
   assert.ok(later.results.some((r) => r.id === loft));
   ok('search hides the loft for those nights and shows it for other dates');
@@ -178,6 +178,7 @@ async function main() {
   ok(`${won.length} bookings won, ${100 - won.length} got 409; no two winners share a night (${nightsSold} of 23 nights sold)`);
   const same = await Promise.all(crowd.slice(0, 50).map((g) => book(g, studio, d(3), d(5))));
   assert.equal(same.filter((r) => r.status === 201).length, 1);
+  assert.ok(same.every((r) => r.status === 201 || r.status === 409));
   ok('50 guests, the exact same 2 nights at one studio -> exactly 1 booking (the exclusion constraint decides)');
 
   step('Request to book: the host has a deadline; the card is authorized, charged only on "accept"');
@@ -218,7 +219,7 @@ async function main() {
   step('Search results are cached; the booking is the arbiter');
   const [nina, oscar] = await Promise.all([guest('nina'), guest('oscar')]);
   const P = `/v1/search?lat=48.8566&lng=2.3522&radius_km=2&checkin=${d(50)}&checkout=${d(52)}&guests=2&limit=1000`;
-  const p1 = (await http('GET', P, nina)).body;
+  const p1 = (await http('GET', P, nina, undefined, { 'cache-control': 'no-cache' })).body;
   const target = p1.results.find((r) => r.instant_book);
   const nb = await book(nina, target.id, d(50), d(52));
   assert.equal(nb.status, 201);
@@ -227,7 +228,7 @@ async function main() {
   assert.ok(p2.results.some((r) => r.id === target.id));
   const ob = await book(oscar, target.id, d(50), d(52));
   assert.equal(ob.status, 409);
-  const p3 = (await http('GET', `${P}&sort=distance`, oscar)).body;
+  const p3 = (await http('GET', `${P}&sort=distance`, oscar, undefined, { 'cache-control': 'no-cache' })).body;
   assert.ok(!p3.results.some((r) => r.id === target.id));
   ok(`nina books "${target.title}"; oscar's search (cached) still lists it -> his booking gets 409, not a double booking`);
   ok('a fresh (uncached) search no longer lists it: the cache is allowed to be stale, the calendar is not');

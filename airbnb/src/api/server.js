@@ -73,7 +73,7 @@ app.get('/v1/search', wrap(async (req, res) => {
 
   const params = { lat: lat.toFixed(3), lng: lng.toFixed(3), radius, checkin, checkout, guests, maxPrice, sort, limit };
   const key = `search:${createHash('sha1').update(JSON.stringify(params)).digest('hex')}`;
-  const hit = await redis.get(key);
+  const hit = req.get('cache-control') === 'no-cache' ? null : await redis.get(key); // a client may insist on fresh results
   if (hit) return res.json({ ...JSON.parse(hit), cached: true });
 
   const t0 = Date.now();
@@ -168,7 +168,7 @@ app.post('/v1/listings/:id/blocks', wrap(async (req, res) => {
   if (!l) return;
   const id = newId('blk');
   try {
-    await pg.query(`INSERT INTO reservations (id, listing_id, stay, status) VALUES ($1, $2, daterange($3, $4), 'blocked')`, [id, l.id, req.body.start, req.body.end]);
+    await withListingLock(l.id, (c) => c.query(`INSERT INTO reservations (id, listing_id, stay, status) VALUES ($1, $2, daterange($3, $4), 'blocked')`, [id, l.id, req.body.start, req.body.end]));
   } catch (err) {
     if (err.code === '23P01') return fail(res, 409, 'dates_unavailable', 'a reservation already uses some of those nights');
     throw err;
@@ -177,12 +177,29 @@ app.post('/v1/listings/:id/blocks', wrap(async (req, res) => {
 }));
 
 // ---------------------------------------------------------------- booking
-async function expireStale(listingId, checkin, checkout) {
+async function expireStale(db, listingId, checkin, checkout) {
   // A hold or request past its deadline no longer owns its nights. Free them now rather than wait
   // for the worker, so the next guest isn't turned away. (The worker voids their card authorizations.)
-  await pg.query(
+  await db.query(
     `UPDATE reservations SET status = 'expired' WHERE listing_id = $1 AND stay && daterange($2, $3)
        AND status IN ('held', 'requested') AND expires_at < now()`, [listingId, checkin, checkout]);
+}
+
+/**
+ * Run fn(client) in a transaction holding the listing's row lock. EVERY write that leaves a
+ * reservation occupying its dates must go through here, not only the INSERT: updating such a row
+ * (held -> confirmed, even just payment_state) writes a new row version that the exclusion
+ * constraint checks again, and an unlocked UPDATE deadlocked with a locked INSERT (a real bug).
+ */
+async function withListingLock(listingId, fn) {
+  const client = await pg.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT 1 FROM listings WHERE id = $1 FOR UPDATE', [listingId]);
+    const out = await fn(client);
+    await client.query('COMMIT');
+    return out;
+  } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
 }
 
 const byKey = async (guest, key) => (await pg.query('SELECT * FROM reservations WHERE guest_id = $1 AND idempotency_key = $2', [guest, key])).rows[0];
@@ -201,12 +218,18 @@ app.post('/v1/reservations', wrap(async (req, res) => {
   if (expected !== undefined && expected !== q.total) return fail(res, 409, 'price_changed', `The total is now ${q.total}, not ${expected}.`, { quote: q });
 
   const id = newId('res');
-  await expireStale(l.id, checkin, checkout);
   try {
-    await pg.query(
-      `INSERT INTO reservations (id, listing_id, guest_id, stay, guests, status, expires_at, quote, total, payment_state, idempotency_key)
-       VALUES ($1, $2, $3, daterange($4, $5), $6, 'held', now() + make_interval(secs => $7), $8, $9, 'pending', $10)`,
-      [id, l.id, req.user.id, checkin, checkout, guests, config.holdMs / 1000, q, q.total, key]);
+    // Bookings for ONE listing go one at a time. Without the lock, concurrent inserts of overlapping
+    // ranges wait on each other's uncommitted rows and Postgres aborts some as deadlocks (it
+    // happened: 100 guests on one cabin -> 500s). The exclusion constraint still decides who wins;
+    // the lock only makes losing a clean 409.
+    await withListingLock(l.id, async (c) => {
+      await expireStale(c, l.id, checkin, checkout);
+      await c.query(
+        `INSERT INTO reservations (id, listing_id, guest_id, stay, guests, status, expires_at, quote, total, payment_state, idempotency_key)
+         VALUES ($1, $2, $3, daterange($4, $5), $6, 'held', now() + make_interval(secs => $7), $8, $9, 'pending', $10)`,
+        [id, l.id, req.user.id, checkin, checkout, guests, config.holdMs / 1000, q, q.total, key]);
+    });
   } catch (err) {
     // Two errors look alike under concurrency: our own retry (same key) and a different guest.
     if (key && ['23P01', '23505'].includes(err.code)) { const prev = await byKey(req.user.id, key); if (prev) return res.status(200).set('Idempotent-Replayed', 'true').json(resJson(prev)); }
@@ -223,22 +246,22 @@ app.post('/v1/reservations', wrap(async (req, res) => {
 
   if (l.instant_book) {
     // Confirm only if the hold is still ours, THEN charge: never charge for dates we no longer hold.
-    const { rows: [r] } = await pg.query(
+    const r = await withListingLock(l.id, async (c) => (await c.query(
       `UPDATE reservations SET status = 'confirmed', expires_at = NULL, payment_state = 'authorized'
-       WHERE id = $1 AND status = 'held' AND expires_at > now() RETURNING *`, [id]);
+       WHERE id = $1 AND status = 'held' AND expires_at > now() RETURNING *`, [id])).rows[0]);
     if (!r) { await paygw('/void', { reference: id }); return fail(res, 409, 'hold_expired', 'Checkout took too long and the dates were released.'); }
     const cap = await paygw('/capture', { reference: id });
     if (cap.status !== 200) {
       await pg.query(`UPDATE reservations SET status = 'canceled', cancel_reason = 'capture_failed' WHERE id = $1`, [id]);
       return fail(res, 402, 'capture_failed', 'The payment could not be completed.');
     }
-    const { rows: [done] } = await pg.query(`UPDATE reservations SET payment_state = 'captured' WHERE id = $1 RETURNING *`, [id]);
+    const done = await withListingLock(l.id, async (c) => (await c.query(`UPDATE reservations SET payment_state = 'captured' WHERE id = $1 RETURNING *`, [id])).rows[0]);
     return res.status(201).json(resJson(done));
   }
   // Request to book: the money is reserved on the card, not taken, until the host says yes.
-  const { rows: [r] } = await pg.query(
+  const r = await withListingLock(l.id, async (c) => (await c.query(
     `UPDATE reservations SET status = 'requested', payment_state = 'authorized', expires_at = now() + make_interval(secs => $2)
-     WHERE id = $1 AND status = 'held' AND expires_at > now() RETURNING *`, [id, config.requestTtlMs / 1000]);
+     WHERE id = $1 AND status = 'held' AND expires_at > now() RETURNING *`, [id, config.requestTtlMs / 1000])).rows[0]);
   if (!r) { await paygw('/void', { reference: id }); return fail(res, 409, 'hold_expired', 'Checkout took too long and the dates were released.'); }
   res.status(201).json(resJson(r));
 }));
@@ -250,19 +273,19 @@ async function forHost(req, res) {
 }
 
 app.post('/v1/reservations/:id/accept', wrap(async (req, res) => {
-  if (!await forHost(req, res)) return;
-  const client = await pg.connect();
-  try {
-    await client.query('BEGIN');
-    // Lock the row: the worker expiring it at this exact moment waits, then sees it confirmed.
-    const { rows: [r] } = await client.query(`SELECT * FROM reservations WHERE id = $1 AND status = 'requested' AND expires_at > now() FOR UPDATE`, [req.params.id]);
-    if (!r) { await client.query('ROLLBACK'); return fail(res, 409, 'not_pending', 'This request is no longer waiting for an answer (expired, declined or canceled).'); }
+  const mine = await forHost(req, res);
+  if (!mine) return;
+  // Listing lock, then the row: the worker expiring it at this exact moment skips it (SKIP LOCKED)
+  // or has already made it 'expired', in which case accepting is refused.
+  const out = await withListingLock(mine.listing_id, async (c) => {
+    const { rows: [r] } = await c.query(`SELECT * FROM reservations WHERE id = $1 AND status = 'requested' AND expires_at > now() FOR UPDATE`, [req.params.id]);
+    if (!r) return { error: [409, 'not_pending', 'This request is no longer waiting for an answer (expired, declined or canceled).'] };
     const cap = await paygw('/capture', { reference: r.id });
-    if (cap.status !== 200) { await client.query('ROLLBACK'); return fail(res, 402, 'capture_failed', 'The guest\'s payment could not be captured.'); }
-    const { rows: [done] } = await client.query(`UPDATE reservations SET status = 'confirmed', expires_at = NULL, payment_state = 'captured' WHERE id = $1 RETURNING *`, [r.id]);
-    await client.query('COMMIT');
-    res.json(resJson(done));
-  } catch (err) { await client.query('ROLLBACK').catch(() => {}); throw err; } finally { client.release(); }
+    if (cap.status !== 200) return { error: [402, 'capture_failed', "The guest's payment could not be captured."] };
+    return { r: (await c.query(`UPDATE reservations SET status = 'confirmed', expires_at = NULL, payment_state = 'captured' WHERE id = $1 RETURNING *`, [r.id])).rows[0] };
+  });
+  if (out.error) return fail(res, ...out.error);
+  res.json(resJson(out.r));
 }));
 
 app.post('/v1/reservations/:id/decline', wrap(async (req, res) => {
@@ -356,9 +379,10 @@ app.post('/admin/listings/bulk', wrap(async (req, res) => {
 
 // Checkout happened (the demo can't wait for real dates): the stay is completed, reviews open.
 app.post('/admin/reservations/:id/complete', wrap(async (req, res) => {
-  const { rows: [r] } = await pg.query(
+  const { rows: [x] } = await pg.query('SELECT listing_id FROM reservations WHERE id = $1', [req.params.id]);
+  const r = x && await withListingLock(x.listing_id, async (c) => (await c.query(
     `UPDATE reservations SET status = 'completed', review_deadline = now() + make_interval(secs => $2) WHERE id = $1 AND status = 'confirmed' RETURNING *`,
-    [req.params.id, config.reviewWindowMs / 1000]);
+    [req.params.id, config.reviewWindowMs / 1000])).rows[0]);
   if (!r) return fail(res, 409, 'invalid', 'not a confirmed reservation');
   res.json(resJson(r));
 }));
