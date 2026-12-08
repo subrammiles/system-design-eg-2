@@ -1,0 +1,22 @@
+{
+  "name": "payments",
+  "version": "1.0.0",
+  "description": "Stripe-style payment platform: card vault with tokenization (PCI scope isolation), PaymentIntent state machine with authorize/capture/refund, Stripe-style idempotency keys, double-entry ledger with a database-enforced zero-sum invariant, signed webhooks with retries (outbox), reconciler for unknown-outcome authorizations, settlement reconciliation, payouts",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "vault": "node src/vault/server.js",
+    "acquirer": "node src/acquirer/server.js",
+    "merchant": "node src/merchant/server.js",
+    "webhooks": "node src/workers/webhooks.js",
+    "reconciler": "node src/workers/reconciler.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "pg": "^8.13.0"
+  }
+}

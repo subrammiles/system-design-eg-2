@@ -1,0 +1,59 @@
+x-app: &app
+  build: .
+  environment: &env
+    # Each service connects with its OWN database role. The API's role cannot read the vault schema.
+    API_DATABASE_URL: postgres://api_svc:api_svc@postgres:5432/payments
+    VAULT_DATABASE_URL: postgres://vault_svc:vault_svc@postgres:5432/payments
+    VAULT_URL: http://vault:3000
+    ACQUIRER_URL: http://acquirer:3000
+    INTERNAL_TOKEN: dev-only-internal-token        # API -> vault service-to-service auth
+    VAULT_MASTER_KEY: 6d61737465722d6b65792d33322d62797465732d6c6f6e672d64656d6f2d2121   # 32 bytes hex; a KMS/HSM in production
+    ACQUIRER_TIMEOUT_MS: "2000"
+    SETTLE_DELAY_MS: "3000"     # pending -> available (T+2 days in production)
+  depends_on:
+    init: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: admin, POSTGRES_PASSWORD: admin, POSTGRES_DB: payments }
+    ports: ["${PG_HOST_PORT:-5462}:5432"]
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]   # roles, schemas, tables, grants
+    environment: { <<: *env, ADMIN_DATABASE_URL: "postgres://admin:admin@postgres:5432/payments" }
+    depends_on: [postgres]
+    restart: "no"
+
+  api:        # the merchant-facing API (api.stripe.com)
+    <<: *app
+    command: ["node", "src/api/server.js"]
+    ports: ["${API_HOST_PORT:-8380}:3000"]
+
+  vault:      # tokenization: the only service that ever sees a card number
+    <<: *app
+    command: ["node", "src/vault/server.js"]
+    ports: ["${VAULT_HOST_PORT:-8381}:3000"]
+
+  acquirer:   # simulated card network + issuing bank (external)
+    <<: *app
+    command: ["node", "src/acquirer/server.js"]
+    depends_on: []
+    ports: ["${ACQUIRER_HOST_PORT:-8382}:3000"]
+
+  merchant:   # simulated merchant backend receiving webhooks (external)
+    <<: *app
+    command: ["node", "src/merchant/server.js"]
+    depends_on: []
+    ports: ["${MERCHANT_HOST_PORT:-8383}:3000"]
+
+  webhooks:   # delivers events from the outbox
+    <<: *app
+    command: ["node", "src/workers/webhooks.js"]
+
+  reconciler: # resolves unknown outcomes, settles balances
+    <<: *app
+    command: ["node", "src/workers/reconciler.js"]
