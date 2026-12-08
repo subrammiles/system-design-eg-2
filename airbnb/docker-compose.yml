@@ -1,0 +1,48 @@
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgres://airbnb:airbnb@postgres:5432/airbnb
+    REDIS_URL: redis://redis:6379
+    PAYGW_URL: http://paygw:3000
+    HOLD_MS: "3000"             # checkout in progress (10 min in production)
+    REQUEST_TTL_MS: "4000"      # request to book: host must answer (24 h in production)
+    REVIEW_WINDOW_MS: "3000"    # double-blind review window (14 days in production)
+    SEARCH_CACHE_SEC: "30"
+    DEBUG_HOOKS: "1"            # demo only: simulate an API crash after the card is authorized
+  depends_on:
+    init: { condition: service_completed_successfully }
+    redis: { condition: service_started }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: airbnb, POSTGRES_PASSWORD: airbnb, POSTGRES_DB: airbnb }
+    ports: ["${PG_HOST_PORT:-5465}:5432"]
+    restart: unless-stopped
+
+  redis:      # search result cache
+    image: redis:7-alpine
+    ports: ["${REDIS_HOST_PORT:-6416}:6379"]
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: [postgres]
+    restart: "no"
+
+  api:
+    <<: *app
+    command: ["node", "src/api/server.js"]
+    ports: ["${API_HOST_PORT:-8410}:3000"]
+
+  worker:     # expires holds and requests, voids abandoned authorizations, reveals reviews
+    <<: *app
+    command: ["node", "src/worker/worker.js"]
+
+  paygw:      # simulated card processor (authorize / capture / void / refund)
+    <<: *app
+    command: ["node", "src/paygw/server.js"]
+    depends_on: []
+    ports: ["${PAYGW_HOST_PORT:-8411}:3000"]

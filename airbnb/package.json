@@ -1,0 +1,20 @@
+{
+  "name": "airbnb",
+  "version": "1.0.0",
+  "description": "Airbnb-style stays marketplace: geohash search with availability and per-stay prices, date-range bookings with no double booking (Postgres exclusion constraint), holds with expiry, instant book vs request-to-book (authorize, capture on accept, void on decline/expiry), price-changed protection, idempotent booking, cancellation policies, double-blind reviews",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "worker": "node src/worker/worker.js",
+    "paygw": "node src/paygw/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}
