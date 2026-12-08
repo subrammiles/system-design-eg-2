@@ -1,0 +1,63 @@
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgres://chat:chat@postgres:5432/chat
+    REDIS_URL: redis://redis:6379
+    MODEL_CONTEXT_TOKENS: "4096"   # the model's context window
+    MAX_OUTPUT_TOKENS: "1000"
+    FREE_QUEUE_LIMIT: "16"         # admission control per tier
+    PAID_QUEUE_LIMIT: "200"
+    FREE_MAX_WAIT_MS: "4000"       # anti-starvation for free users
+  depends_on:
+    init: { condition: service_completed_successfully }
+    redis: { condition: service_started }
+  restart: unless-stopped
+
+x-worker: &worker
+  <<: *app
+  command: ["node", "src/worker/worker.js"]
+  environment: &wenv
+    <<: *env
+    SLOTS: "4"                     # concurrent sequences per GPU (continuous batching)
+    TOKENS_PER_SEC: "100"          # decode speed per sequence
+    PREFILL_MS_PER_TOKEN: "0.5"    # prompt processing; skipped for tokens in the KV cache
+    KV_CACHE_TOKENS: "50000"
+    LEASE_MS: "2000"
+    MODEL_BACKEND: ${MODEL_BACKEND:-mock}     # or "claude" (needs ANTHROPIC_API_KEY)
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: chat, POSTGRES_PASSWORD: chat, POSTGRES_DB: chat }
+    ports: ["${PG_HOST_PORT:-5464}:5432"]
+    restart: unless-stopped
+
+  redis:      # job queues, token streams, leases, KV-cache affinity, usage counters
+    image: redis:7-alpine
+    ports: ["${REDIS_HOST_PORT:-6415}:6379"]
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: [postgres]
+    restart: "no"
+
+  api-1:
+    <<: *app
+    environment: { <<: *env, INSTANCE: api-1 }
+    ports: ["${API1_HOST_PORT:-8400}:3000"]
+
+  api-2:
+    <<: *app
+    environment: { <<: *env, INSTANCE: api-2 }
+    ports: ["${API2_HOST_PORT:-8401}:3000"]
+
+  worker-1:
+    <<: *worker
+    environment: { <<: *wenv, WORKER_ID: worker-1 }
+
+  worker-2:
+    <<: *worker
+    environment: { <<: *wenv, WORKER_ID: worker-2 }

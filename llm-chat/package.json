@@ -1,0 +1,20 @@
+{
+  "name": "llm-chat",
+  "version": "1.0.0",
+  "description": "ChatGPT-style LLM chat service: token streaming over SSE that survives disconnects and API failover (Last-Event-ID over a Redis stream), conversation tree with edit/regenerate branches, context window with summarization, paid/free priority scheduling with admission control and work stealing, KV-cache (prefix) affinity routing, stop that frees the GPU slot, worker crash recovery with leases and fencing, per-user token quotas, moderation; mock GPU workers or Claude via the Anthropic SDK",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "api": "node src/api/server.js",
+    "worker": "node src/worker/worker.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}

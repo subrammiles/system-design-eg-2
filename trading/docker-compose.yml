@@ -1,0 +1,46 @@
+x-app: &app
+  build: .
+  environment: &env
+    DATABASE_URL: postgres://trading:trading@postgres:5432/trading
+    REDIS_URL: redis://redis:6379
+    EXCHANGE_URL: http://exchange:3000
+    DEBUG_HOOKS: "1"          # demo only: lets a request simulate "crashed after COMMIT, before send"
+    CONFLATE_MS: "100"        # market data: at most one quote per client per 100 ms
+    RESEND_AFTER_MS: "3000"   # re-send orders stuck in pending_new after 3 s
+  depends_on:
+    init: { condition: service_completed_successfully }
+    redis: { condition: service_started }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: trading, POSTGRES_PASSWORD: trading, POSTGRES_DB: trading }
+    ports: ["${PG_HOST_PORT:-5463}:5432"]
+    restart: unless-stopped
+
+  redis:      # order + execution streams and live quotes; AOF so a Redis restart keeps the streams
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports: ["${REDIS_HOST_PORT:-6414}:6379"]
+    restart: unless-stopped
+
+  init:
+    <<: *app
+    command: ["node", "scripts/init.js"]
+    depends_on: [postgres]
+    restart: "no"
+
+  broker:     # the trading app's backend: accounts, risk checks, orders, portfolio, live quotes
+    <<: *app
+    command: ["node", "src/broker/server.js"]
+    ports: ["${BROKER_HOST_PORT:-8390}:3000"]
+
+  fills:      # applies the exchange's executions to accounts; re-sends stuck orders
+    <<: *app
+    command: ["node", "src/broker/fills.js"]
+
+  exchange:   # sequencer + journal + matching engine (one process: it is single-threaded by design)
+    <<: *app
+    command: ["node", "src/exchange/server.js"]
+    ports: ["${EXCHANGE_HOST_PORT:-8391}:3000"]

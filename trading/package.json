@@ -1,0 +1,20 @@
+{
+  "name": "trading",
+  "version": "1.0.0",
+  "description": "Stock trading app (Robinhood / Zerodha style broker) plus an exchange: price-time priority matching engine, journaled and deterministically replayed after a crash, broker risk checks (buying power and share holds, no shorting), idempotent client order ids, market orders as collared IOC, self-trade prevention, idempotent execution processing, conflated real-time market data over SSE",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "broker": "node src/broker/server.js",
+    "fills": "node src/broker/fills.js",
+    "exchange": "node src/exchange/server.js",
+    "init": "node scripts/init.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "ioredis": "^5.4.1",
+    "pg": "^8.13.0"
+  }
+}
